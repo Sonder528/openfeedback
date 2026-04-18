@@ -68,16 +68,26 @@ export function BoardPage() {
   const [showNewPostModal, setShowNewPostModal] = useState(false);
   const [selectedPost, setSelectedPost] = useState<IPost | null>(null);
   const [localSearch, setLocalSearch] = useState(searchQuery);
-  const isBoardReady = useRef(false);
+  const [boardLoadStatus, setBoardLoadStatus] = useState<Record<string, 'loading' | 'loaded'>>({});
+
+  const currentLoadStatus = boardId ? (boardLoadStatus[boardId] || 'loading') : 'loading';
+  const isBoardLoading = currentLoadStatus === 'loading' || isLoadingPosts;
 
   useEffect(() => {
     if (!boardId) return;
 
-    isBoardReady.current = false;
+    setBoardLoadStatus(prev => ({ ...prev, [boardId]: 'loading' }));
     syncFromUrl({ skipFetch: true });
-    isBoardReady.current = true;
 
-    fetchPosts(boardId, true);
+    const loadBoardData = async () => {
+      try {
+        await fetchPosts(boardId, true);
+      } finally {
+        setBoardLoadStatus(prev => ({ ...prev, [boardId]: 'loaded' }));
+      }
+    };
+
+    loadBoardData();
     fetchCategories(boardId);
   }, [boardId]);
 
@@ -204,7 +214,7 @@ export function BoardPage() {
       </Card>
 
       {/* Posts List */}
-      {isLoadingPosts && posts.length === 0 ? (
+      {isBoardLoading ? (
         <div className="of-flex of-justify-center of-py-12">
           <Spinner size="lg" />
         </div>

@@ -132,7 +132,12 @@ export const useFeedbackStore = create<FeedbackState>((set, get) => ({
 
     if (reset) {
       lastFetchParams = paramsKey;
-      set({ isLoadingPosts: true, postsSkip: 0 });
+      set({ 
+        isLoadingPosts: true, 
+        postsSkip: 0, 
+        posts: [], 
+        hasMorePosts: true 
+      });
     }
     
     try {
