@@ -71,7 +71,8 @@ export function BoardPage() {
   const [boardLoadStatus, setBoardLoadStatus] = useState<Record<string, 'loading' | 'loaded'>>({});
 
   const currentLoadStatus = boardId ? (boardLoadStatus[boardId] || 'loading') : 'loading';
-  const isBoardLoading = currentLoadStatus === 'loading' || isLoadingPosts;
+  const isBoardLoading = currentLoadStatus === 'loading';
+  const isFiltering = currentLoadStatus === 'loaded' && isLoadingPosts;
 
   useEffect(() => {
     if (!boardId) return;
@@ -218,7 +219,7 @@ export function BoardPage() {
         <div className="of-flex of-justify-center of-py-12">
           <Spinner size="lg" />
         </div>
-      ) : posts.length === 0 ? (
+      ) : posts.length === 0 && !isLoadingPosts ? (
         <Card className="of-text-center of-py-12">
           <div className="of-w-16 of-h-16 of-bg-gray-100 of-rounded-full of-flex of-items-center of-justify-center of-mx-auto of-mb-4">
             <FunnelIcon className="of-w-8 of-h-8 of-text-gray-400" />
@@ -235,6 +236,15 @@ export function BoardPage() {
         </Card>
       ) : (
         <div className="of-space-y-3">
+          {isFiltering && posts.length > 0 && (
+            <div className="of-flex of-justify-center of-py-2">
+              <div className="of-flex of-items-center of-gap-2 of-text-sm of-text-gray-500">
+                <div className="of-animate-spin of-w-4 of-h-4 of-border-2 of-border-primary of-border-t-transparent of-rounded-full" />
+                <span>Refreshing...</span>
+              </div>
+            </div>
+          )}
+
           {posts.map((post) => (
             <PostCard
               key={post.id}
