@@ -67,6 +67,7 @@ export function BoardPage() {
 
   const [showNewPostModal, setShowNewPostModal] = useState(false);
   const [selectedPost, setSelectedPost] = useState<IPost | null>(null);
+  const [localSearch, setLocalSearch] = useState(searchQuery);
 
   useEffect(() => {
     if (boardId) {
@@ -75,6 +76,19 @@ export function BoardPage() {
       fetchCategories(boardId);
     }
   }, [boardId]);
+
+  useEffect(() => {
+    setLocalSearch(searchQuery);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (localSearch !== searchQuery) {
+        setSearchQuery(localSearch);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [localSearch]);
 
   // Fetch user votes when user is available
   useEffect(() => {
@@ -155,8 +169,8 @@ export function BoardPage() {
           <div className="of-flex-1">
             <Input
               placeholder="Search feedback..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              value={localSearch}
+              onChange={(e) => setLocalSearch(e.target.value)}
               leftIcon={<MagnifyingGlassIcon className="of-w-5 of-h-5" />}
             />
           </div>

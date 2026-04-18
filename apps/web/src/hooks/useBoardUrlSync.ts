@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useFeedbackStore } from '../stores/feedbackStore';
 import type { PostStatus } from '@openfeedback/shared';
@@ -23,6 +23,23 @@ function isValidStatusValue(value: string): value is PostStatus {
   return VALID_STATUS_VALUES.includes(value as PostStatus);
 }
 
+function safeDecodeURIComponent(encoded: string): string {
+  try {
+    return decodeURIComponent(encoded);
+  } catch {
+    return encoded;
+  }
+}
+
+function areStatesEqual(a: FilterState, b: FilterState): boolean {
+  return (
+    a.searchQuery === b.searchQuery &&
+    a.statusFilter === b.statusFilter &&
+    a.categoryFilter === b.categoryFilter &&
+    a.sortBy === b.sortBy
+  );
+}
+
 export function useBoardUrlSync() {
   const [searchParams, setSearchParams] = useSearchParams();
   
@@ -39,41 +56,45 @@ export function useBoardUrlSync() {
 
   const isInitializing = useRef(true);
   const isUpdatingFromUrl = useRef(false);
+  const lastSyncedState = useRef<FilterState | null>(null);
 
-  const getCurrentStoreState = (): FilterState => ({
+  const getCurrentStoreState = useCallback((): FilterState => ({
     searchQuery,
     statusFilter,
     categoryFilter,
     sortBy,
-  });
+  }), [searchQuery, statusFilter, categoryFilter, sortBy]);
 
-  const getUrlState = (): FilterState => {
-    const search = searchParams.get('search') || '';
+  const getUrlState = useCallback((): FilterState => {
+    const search = searchParams.get('search');
     const status = searchParams.get('status');
     const category = searchParams.get('category');
     const sort = searchParams.get('sort');
 
     return {
-      searchQuery: decodeURIComponent(search),
+      searchQuery: search ? safeDecodeURIComponent(search) : '',
       statusFilter: status && isValidStatusValue(status) ? status : null,
-      categoryFilter: category || null,
+      categoryFilter: category && category.trim() ? category.trim() : null,
       sortBy: sort && isValidSortValue(sort) ? sort : 'newest',
     };
-  };
+  }, [searchParams]);
 
-  const updateUrlFromState = (state: FilterState) => {
+  const updateUrlFromState = useCallback((state: FilterState) => {
     if (isUpdatingFromUrl.current) return;
+    if (lastSyncedState.current && areStatesEqual(lastSyncedState.current, state)) {
+      return;
+    }
 
     const params = new URLSearchParams();
 
-    if (state.searchQuery) {
-      params.set('search', encodeURIComponent(state.searchQuery));
+    if (state.searchQuery && state.searchQuery.trim()) {
+      params.set('search', encodeURIComponent(state.searchQuery.trim()));
     }
     if (state.statusFilter) {
       params.set('status', state.statusFilter);
     }
-    if (state.categoryFilter) {
-      params.set('category', state.categoryFilter);
+    if (state.categoryFilter && state.categoryFilter.trim()) {
+      params.set('category', state.categoryFilter.trim());
     }
     if (state.sortBy && state.sortBy !== 'newest') {
       params.set('sort', state.sortBy);
@@ -84,51 +105,62 @@ export function useBoardUrlSync() {
 
     if (currentParamsString !== newParamsString) {
       setSearchParams(params, { replace: true });
+      lastSyncedState.current = { ...state };
     }
-  };
+  }, [searchParams, setSearchParams]);
 
-  const updateStateFromUrl = (urlState: FilterState) => {
+  const updateStateFromUrl = useCallback((urlState: FilterState) => {
+    const currentState = getCurrentStoreState();
+    
+    if (areStatesEqual(urlState, currentState)) {
+      return;
+    }
+
     isUpdatingFromUrl.current = true;
 
-    if (urlState.searchQuery !== searchQuery) {
+    if (urlState.searchQuery !== currentState.searchQuery) {
       setSearchQuery(urlState.searchQuery);
     }
-    if (urlState.statusFilter !== statusFilter) {
+    if (urlState.statusFilter !== currentState.statusFilter) {
       setStatusFilter(urlState.statusFilter);
     }
-    if (urlState.categoryFilter !== categoryFilter) {
+    if (urlState.categoryFilter !== currentState.categoryFilter) {
       setCategoryFilter(urlState.categoryFilter);
     }
-    if (urlState.sortBy !== sortBy) {
+    if (urlState.sortBy !== currentState.sortBy) {
       setSortBy(urlState.sortBy);
     }
+
+    lastSyncedState.current = { ...urlState };
 
     setTimeout(() => {
       isUpdatingFromUrl.current = false;
     }, 0);
-  };
+  }, [getCurrentStoreState, setSearchQuery, setStatusFilter, setCategoryFilter, setSortBy]);
 
   useEffect(() => {
     const urlState = getUrlState();
+    const currentState = getCurrentStoreState();
     const hasUrlParams = searchParams.toString().length > 0;
 
     if (hasUrlParams) {
       updateStateFromUrl(urlState);
+    } else if (!areStatesEqual(currentState, {
+      searchQuery: '',
+      statusFilter: null,
+      categoryFilter: null,
+      sortBy: 'newest',
+    })) {
+      updateUrlFromState(currentState);
     } else {
-      const defaultState: FilterState = {
-        searchQuery: '',
-        statusFilter: null,
-        categoryFilter: null,
-        sortBy: 'newest',
-      };
-      updateUrlFromState(defaultState);
+      lastSyncedState.current = { ...currentState };
     }
 
     isInitializing.current = false;
   }, []);
 
   useEffect(() => {
-    if (isInitializing.current) return;
+    if (isInitializing.current || isUpdatingFromUrl.current) return;
 
     const currentState = getCurrentStoreState();
     updateUrlFromState(currentState);
