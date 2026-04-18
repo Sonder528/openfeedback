@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useFeedbackStore } from '../../stores/feedbackStore';
 import { useAuthStore } from '../../stores/authStore';
+import { useBoardUrlSync } from '../../hooks';
 import { Button, Card, Input, Select, Spinner, Modal } from '../../components/ui';
 import { PostCard } from '../../components/PostCard';
 import { NewPostForm } from '../../components/NewPostForm';
@@ -38,6 +39,8 @@ export function BoardPage() {
   const { boardId } = useParams<{ boardId: string }>();
   const navigate = useNavigate();
   const { user, isAuthenticated } = useAuthStore();
+
+  useBoardUrlSync();
   const {
     currentBoard,
     posts,
