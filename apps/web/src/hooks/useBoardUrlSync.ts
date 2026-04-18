@@ -48,15 +48,12 @@ export function useBoardUrlSync() {
     statusFilter,
     categoryFilter,
     sortBy,
-    setSearchQuery,
-    setStatusFilter,
-    setCategoryFilter,
-    setSortBy,
+    setFilters,
   } = useFeedbackStore();
 
-  const isInitializing = useRef(true);
   const isUpdatingFromUrl = useRef(false);
   const lastSyncedState = useRef<FilterState | null>(null);
+  const lastSearchParamsString = useRef<string | null>(null);
 
   const getCurrentStoreState = useCallback((): FilterState => ({
     searchQuery,
@@ -106,45 +103,40 @@ export function useBoardUrlSync() {
     if (currentParamsString !== newParamsString) {
       setSearchParams(params, { replace: true });
       lastSyncedState.current = { ...state };
+      lastSearchParamsString.current = newParamsString;
     }
   }, [searchParams, setSearchParams]);
 
-  const updateStateFromUrl = useCallback((urlState: FilterState) => {
-    const currentState = getCurrentStoreState();
+  const syncFromUrl = useCallback(({ skipFetch = false }: { skipFetch?: boolean } = {}) => {
+    const currentParamsString = searchParams.toString();
     
-    if (areStatesEqual(urlState, currentState)) {
-      return;
+    if (currentParamsString === lastSearchParamsString.current) {
+      return false;
     }
 
-    isUpdatingFromUrl.current = true;
+    const urlState = getUrlState();
+    const currentState = getCurrentStoreState();
+    const hasUrlParams = currentParamsString.length > 0;
 
-    if (urlState.searchQuery !== currentState.searchQuery) {
-      setSearchQuery(urlState.searchQuery);
-    }
-    if (urlState.statusFilter !== currentState.statusFilter) {
-      setStatusFilter(urlState.statusFilter);
-    }
-    if (urlState.categoryFilter !== currentState.categoryFilter) {
-      setCategoryFilter(urlState.categoryFilter);
-    }
-    if (urlState.sortBy !== currentState.sortBy) {
-      setSortBy(urlState.sortBy);
-    }
-
-    lastSyncedState.current = { ...urlState };
-
-    setTimeout(() => {
+    if (hasUrlParams && !areStatesEqual(urlState, currentState)) {
+      isUpdatingFromUrl.current = true;
+      setFilters(urlState, { skipFetch });
+      lastSyncedState.current = { ...urlState };
+      lastSearchParamsString.current = currentParamsString;
       isUpdatingFromUrl.current = false;
-    }, 0);
-  }, [getCurrentStoreState, setSearchQuery, setStatusFilter, setCategoryFilter, setSortBy]);
+      return true;
+    }
+
+    lastSearchParamsString.current = currentParamsString;
+    return false;
+  }, [searchParams, getUrlState, getCurrentStoreState, setFilters]);
 
   useEffect(() => {
-    const urlState = getUrlState();
     const currentState = getCurrentStoreState();
     const hasUrlParams = searchParams.toString().length > 0;
 
     if (hasUrlParams) {
-      updateStateFromUrl(urlState);
+      syncFromUrl({ skipFetch: true });
     } else if (!areStatesEqual(currentState, {
       searchQuery: '',
       statusFilter: null,
@@ -154,29 +146,37 @@ export function useBoardUrlSync() {
       updateUrlFromState(currentState);
     } else {
       lastSyncedState.current = { ...currentState };
+      lastSearchParamsString.current = searchParams.toString();
     }
-
-    isInitializing.current = false;
   }, []);
 
   useEffect(() => {
-    if (isInitializing.current || isUpdatingFromUrl.current) return;
+    if (isUpdatingFromUrl.current) return;
+    if (lastSearchParamsString.current === null) return;
 
     const currentState = getCurrentStoreState();
     updateUrlFromState(currentState);
   }, [searchQuery, statusFilter, categoryFilter, sortBy]);
 
   useEffect(() => {
-    if (isInitializing.current) return;
-
     const handlePopState = () => {
       const urlState = getUrlState();
-      updateStateFromUrl(urlState);
+      const currentState = getCurrentStoreState();
+      
+      if (!areStatesEqual(urlState, currentState)) {
+        isUpdatingFromUrl.current = true;
+        setFilters(urlState);
+        lastSyncedState.current = { ...urlState };
+        lastSearchParamsString.current = searchParams.toString();
+        isUpdatingFromUrl.current = false;
+      }
     };
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  return null;
+  return {
+    syncFromUrl,
+  };
 }

@@ -2,6 +2,16 @@ import { create } from 'zustand';
 import type { IPost, IBoard, IUser, ICategory, PostStatus } from '@openfeedback/shared';
 import * as api from '../services/api';
 
+interface FetchPostsParams {
+  boardID?: string;
+  status?: PostStatus;
+  categoryID?: string;
+  sort: string;
+  search?: string;
+  limit: number;
+  skip: number;
+}
+
 interface FeedbackState {
   // Data
   boards: IBoard[];
@@ -42,12 +52,31 @@ interface FeedbackState {
   setCategoryFilter: (categoryId: string | null) => void;
   setSortBy: (sort: 'newest' | 'oldest' | 'score' | 'trending') => void;
   setSearchQuery: (query: string) => void;
+  setFilters: (filters: {
+    statusFilter?: PostStatus | null;
+    categoryFilter?: string | null;
+    sortBy?: 'newest' | 'oldest' | 'score' | 'trending';
+    searchQuery?: string;
+  }, options?: { skipFetch?: boolean }) => void;
   
   // Mutations
   createPost: (input: { boardID: string; authorID: string; title: string; details?: string; categoryID?: string }) => Promise<IPost>;
   createPostWithFiles: (input: { boardID: string; authorID?: string; email?: string; title: string; description?: string; categoryID?: string; files?: File[] }) => Promise<IPost>;
   votePost: (postID: string, voterID: string) => Promise<void>;
   unvotePost: (postID: string, voterID: string) => Promise<void>;
+}
+
+let lastFetchParams: string | null = null;
+
+function getFetchParamsKey(params: FetchPostsParams): string {
+  return JSON.stringify({
+    boardID: params.boardID,
+    status: params.status,
+    categoryID: params.categoryID,
+    sort: params.sort,
+    search: params.search,
+    skip: params.skip,
+  });
 }
 
 export const useFeedbackStore = create<FeedbackState>((set, get) => ({
@@ -81,23 +110,33 @@ export const useFeedbackStore = create<FeedbackState>((set, get) => ({
     }
   },
 
-  // Fetch posts with filtering
+  // Fetch posts with filtering and deduplication
   fetchPosts: async (boardID?: string, reset = true) => {
     const state = get();
+    
+    const params: FetchPostsParams = {
+      boardID: boardID || state.currentBoard?.id,
+      limit: 20,
+      skip: reset ? 0 : state.postsSkip,
+      sort: state.sortBy,
+      status: state.statusFilter || undefined,
+      categoryID: state.categoryFilter || undefined,
+      search: state.searchQuery || undefined,
+    };
+
+    const paramsKey = getFetchParamsKey(params);
+    
+    if (reset && lastFetchParams === paramsKey && state.posts.length > 0 && !state.isLoadingPosts) {
+      return;
+    }
+
     if (reset) {
+      lastFetchParams = paramsKey;
       set({ isLoadingPosts: true, postsSkip: 0 });
     }
     
     try {
-      const { posts, hasMore } = await api.listPosts({
-        boardID: boardID || state.currentBoard?.id,
-        limit: 20,
-        skip: reset ? 0 : state.postsSkip,
-        sort: state.sortBy,
-        status: state.statusFilter || undefined,
-        categoryID: state.categoryFilter || undefined,
-        search: state.searchQuery || undefined,
-      });
+      const { posts, hasMore } = await api.listPosts(params);
       
       set({
         posts: reset ? posts : [...state.posts, ...posts],
@@ -187,6 +226,32 @@ export const useFeedbackStore = create<FeedbackState>((set, get) => ({
   setSearchQuery: (query) => {
     set({ searchQuery: query });
     get().fetchPosts(undefined, true);
+  },
+
+  // Set multiple filters at once (triggers only one fetch)
+  setFilters: (filters, options = {}) => {
+    const { skipFetch = false } = options;
+    const state = get();
+    
+    const newState: Partial<FeedbackState> = {};
+    if (filters.statusFilter !== undefined) {
+      newState.statusFilter = filters.statusFilter;
+    }
+    if (filters.categoryFilter !== undefined) {
+      newState.categoryFilter = filters.categoryFilter;
+    }
+    if (filters.sortBy !== undefined) {
+      newState.sortBy = filters.sortBy;
+    }
+    if (filters.searchQuery !== undefined) {
+      newState.searchQuery = filters.searchQuery;
+    }
+    
+    set(newState);
+    
+    if (!skipFetch) {
+      get().fetchPosts(undefined, true);
+    }
   },
 
   // Create a new post

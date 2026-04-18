@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useFeedbackStore } from '../../stores/feedbackStore';
 import { useAuthStore } from '../../stores/authStore';
@@ -40,7 +40,7 @@ export function BoardPage() {
   const navigate = useNavigate();
   const { user, isAuthenticated } = useAuthStore();
 
-  useBoardUrlSync();
+  const { syncFromUrl } = useBoardUrlSync();
   const {
     currentBoard,
     posts,
@@ -68,13 +68,17 @@ export function BoardPage() {
   const [showNewPostModal, setShowNewPostModal] = useState(false);
   const [selectedPost, setSelectedPost] = useState<IPost | null>(null);
   const [localSearch, setLocalSearch] = useState(searchQuery);
+  const isBoardReady = useRef(false);
 
   useEffect(() => {
-    if (boardId) {
-      // Fetch board and posts
-      fetchPosts(boardId, true);
-      fetchCategories(boardId);
-    }
+    if (!boardId) return;
+
+    isBoardReady.current = false;
+    syncFromUrl({ skipFetch: true });
+    isBoardReady.current = true;
+
+    fetchPosts(boardId, true);
+    fetchCategories(boardId);
   }, [boardId]);
 
   useEffect(() => {
