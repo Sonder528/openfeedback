@@ -33,6 +33,9 @@ interface FeedbackState {
   hasMorePosts: boolean;
   postsSkip: number;
   
+  // Active board tracking
+  activeBoardId: string | null; // Tracks which board the current posts belong to
+  
   // Filters
   statusFilter: PostStatus | null;
   categoryFilter: string | null;
@@ -58,6 +61,9 @@ interface FeedbackState {
     sortBy?: 'newest' | 'oldest' | 'score' | 'trending';
     searchQuery?: string;
   }, options?: { skipFetch?: boolean }) => void;
+
+  // Clear board data (for switching boards)
+  clearBoardData: () => void;
   
   // Mutations
   createPost: (input: { boardID: string; authorID: string; title: string; details?: string; categoryID?: string }) => Promise<IPost>;
@@ -93,10 +99,27 @@ export const useFeedbackStore = create<FeedbackState>((set, get) => ({
   isLoadingPost: false,
   hasMorePosts: true,
   postsSkip: 0,
+  activeBoardId: null,
   statusFilter: null,
   categoryFilter: null,
   sortBy: 'newest',
   searchQuery: '',
+
+  // Clear board data (for switching boards)
+  clearBoardData: () => {
+    set({
+      posts: [],
+      postsSkip: 0,
+      hasMorePosts: true,
+      activeBoardId: null,
+      statusFilter: null,
+      categoryFilter: null,
+      sortBy: 'newest',
+      searchQuery: '',
+      isLoadingPosts: false,
+    });
+    lastFetchParams = null;
+  },
 
   // Fetch boards
   fetchBoards: async () => {
@@ -113,9 +136,10 @@ export const useFeedbackStore = create<FeedbackState>((set, get) => ({
   // Fetch posts with filtering and deduplication
   fetchPosts: async (boardID?: string, reset = true) => {
     const state = get();
+    const targetBoardId = boardID || state.currentBoard?.id;
     
     const params: FetchPostsParams = {
-      boardID: boardID || state.currentBoard?.id,
+      boardID: targetBoardId,
       limit: 20,
       skip: reset ? 0 : state.postsSkip,
       sort: state.sortBy,
@@ -130,14 +154,25 @@ export const useFeedbackStore = create<FeedbackState>((set, get) => ({
       return;
     }
 
+    const isBoardSwitch = targetBoardId && targetBoardId !== state.activeBoardId;
+
     if (reset) {
       lastFetchParams = paramsKey;
-      set({ 
-        isLoadingPosts: true, 
-        postsSkip: 0, 
-        posts: [], 
-        hasMorePosts: true 
-      });
+      
+      if (isBoardSwitch) {
+        set({ 
+          isLoadingPosts: true, 
+          postsSkip: 0, 
+          posts: [], 
+          hasMorePosts: true,
+          activeBoardId: targetBoardId,
+        });
+      } else {
+        set({ 
+          isLoadingPosts: true, 
+          postsSkip: 0,
+        });
+      }
     }
     
     try {
